@@ -662,6 +662,15 @@ def _local_path(value):
     return str(path.parent.resolve() / path.name)
 
 
+def _path_argument(value):
+    # A serve-clef path: _local_path's rule as a Path. A blank names no
+    # checkpoint or worker, where _local_path alone would read it as the
+    # working directory.
+    if not value.strip():
+        raise argparse.ArgumentTypeError("must name a path")
+    return Path(_local_path(value))
+
+
 def parse_args(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     client_args = []
@@ -761,6 +770,52 @@ def parse_args(argv=None):
         f"HTTP port (default: SPLASH_PORT or {serve_options.DEFAULT_PORT})",
     )
     serve_options.add_serve_arguments(server, groups)
+    clef = commands.add_parser(
+        "serve-clef",
+        help="run the Clef model server on loopback",
+        description="Serve a Clef checkpoint on loopback with a separate worker Python.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "Examples:\n"
+            "  splash serve-clef --checkpoint DIR --worker-python PATH\n"
+            "  splash serve-clef --checkpoint DIR --worker-python PATH --device mps --port 8001\n\n"
+            "The server listens on 127.0.0.1 only; there is no --host option."
+        ),
+        allow_abbrev=False,
+    )
+    clef.add_argument(
+        "--checkpoint",
+        type=_path_argument,
+        required=True,
+        metavar="DIR",
+        help="directory holding the Clef checkpoint to serve",
+    )
+    clef.add_argument(
+        "--worker-python",
+        type=_path_argument,
+        required=True,
+        metavar="PATH",
+        help="Python executable the Clef worker runs with",
+    )
+    clef.add_argument(
+        "--device",
+        choices=("cpu", "mps"),
+        default="cpu",
+        metavar="DEVICE",
+        help="compute device for the Clef worker (default: cpu)",
+    )
+    _add_port(
+        clef,
+        f"HTTP port (default: SPLASH_PORT or {serve_options.DEFAULT_PORT})",
+    )
+    clef.add_argument(
+        "--api-key",
+        type=serve_options.parse_api_key,
+        metavar="KEY",
+        default=os.environ.get("SPLASH_API_KEY"),
+        help="require this key as a bearer token or x-api-key "
+        "(default: SPLASH_API_KEY)",
+    )
     for name in clients.INSTALL_URLS:
         client = commands.add_parser(
             name,
@@ -808,8 +863,11 @@ def parse_args(argv=None):
         if args.mmproj is not None and args.language_only:
             parser.error("--mmproj cannot be used with --language-only")
         serve_options.check_serve_arguments(parser, args)
-    if client_args and args.command == "serve":
+    if client_args and args.command in ("serve", "serve-clef"):
         parser.error("arguments after -- are only supported for coding clients")
+    if args.command == "serve-clef":
+        # Loopback only: no --host option, so the bind address is fixed.
+        args.host = "127.0.0.1"
     args.client_args = client_args
     return args
 
@@ -853,7 +911,13 @@ def main(argv=None):
             )
         raise
     try:
-        return serve(args) if args.command == "serve" else coding_client(args)
+        if args.command == "serve":
+            return serve(args)
+        if args.command == "serve-clef":
+            from server.server import serve_clef
+
+            return serve_clef(args)
+        return coding_client(args)
     except LauncherError as error:
         if not error.said:
             subject = f"{error.subject}: " if error.subject else ""

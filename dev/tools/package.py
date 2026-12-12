@@ -45,6 +45,7 @@ COMPLETION_FILES = (
 SERVER_FILES = (
     "__init__.py",
     "server.py",
+    "clef.py",
     "backend.py",
     "constraints.py",
     "output.py",
@@ -94,6 +95,13 @@ CHAT_ASSET_FILES = (
     "github-11.12.0.min.css",
     "github-dark-11.12.0.min.css",
 )
+CLEF_FILES = (
+    "checkpoint.py",
+    "head.py",
+    "tokenizer.py",
+    "worker.py",
+    "requirements.txt",
+)
 # The source folders the release ships, each with the files it ships of it.
 SOURCE_FOLDERS = (
     ("install", INSTALL_FILES),
@@ -101,6 +109,7 @@ SOURCE_FOLDERS = (
     ("server", SERVER_FILES),
     ("server/dialects", DIALECT_FILES),
     ("server/chat-assets", CHAT_ASSET_FILES),
+    ("runtime/clef", CLEF_FILES),
 )
 # Splash's license and the notices of the third-party code it ships.
 LICENSE_FILES = ("LICENSE", "THIRD_PARTY_NOTICES")
@@ -156,7 +165,7 @@ def stage_runtime(destination, version):
     """Copy the allowlisted files Splash ships into destination and write its
     release.json."""
     for folder, names in (*SOURCE_FOLDERS, ("engine", ENGINE_FILES)):
-        (destination / folder).mkdir()
+        (destination / folder).mkdir(parents=True)
         source = ROOT / ("build" if folder == "engine" else folder)
         for name in names:
             shutil.copy2(source / name, destination / folder / name)
