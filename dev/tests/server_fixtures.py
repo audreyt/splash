@@ -1,3 +1,4 @@
+# not Bend: upstream Python fixtures provide the parsed CLI defaults.
 """Fakes of the engine, the served harness, and its requests and answers."""
 
 import base64
@@ -1042,6 +1043,8 @@ def main_args(**overrides):
             "thinking_token_budget": None,
             "thinking_end_text": None,
             "strict_thinking": "off",
+            "default_seed": None,
+            "opencc": None,
             "chat_template_file": None,
             "max_context": None,
             "max_memory": None,
@@ -1059,6 +1062,7 @@ def main_args(**overrides):
             "recalibrate_ane": False,
             "activations": None,
             "loop_adapter": None,
+            "steer": [],
             "verify_rows": "auto",
             "max_image_pixels": images.MAX_PIXELS,
             "request_timeout": None,

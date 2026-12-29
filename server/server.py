@@ -1,3 +1,4 @@
+# not Bend: upstream Python HTTP handlers publish decoded events and manage OpenCC.
 """HTTP routing and serving-process startup; each API's handlers live in dialects/."""
 
 import argparse
@@ -70,6 +71,7 @@ from .images import (
 )
 from .latency import RequestLatency
 from .metrics import prometheus_metrics
+from .opencc_filter import OpenCCError, OpenCCStreamFilter, open_converter
 from .origins import ANY_ORIGIN
 from .output import OutputReader, rejected_calls_line, validate_response_content
 from .protocol import LEAST_GPU_SHARE_PERCENT, MAX_IMAGE_SPANS
@@ -791,8 +793,12 @@ class FrontendHandler(BaseHTTPRequestHandler):
                 streaming=streaming,
             )
         read = {"reasoning_content": [], "content": []}
+        # Convert after the reader: tool deltas, token offsets and JSON never pass through OpenCC.
+        convert = OpenCCStreamFilter.for_job(job)
 
-        def publish(events):
+        def publish(events, *, final=False):
+            if convert is not None:
+                events = convert.events(events, final=final)
             for kind, value in events:
                 if kind == "tool":
                     if on_tool_delta is not None:
@@ -815,8 +821,8 @@ class FrontendHandler(BaseHTTPRequestHandler):
                 result = value
         at_length = result.reason == "length"
         stopped = result.stop_sequence is not None
+        publish(reader.finish(at_length, stopped) if reader else (), final=True)
         if reader:
-            publish(reader.finish(at_length, stopped))
             job.reasoning_tokens = reader.reasoning_tokens(result.text_starts)
         content = "".join(read["content"])
         calls = reader.calls if reader else []
@@ -1319,6 +1325,7 @@ def main():
     server = None
     runtime = None
     backend = None
+    opencc = None
     # Why the backend stopped restarting the engine, once it has.
     stopped = None
     # Why the start failed. Recorded only once the engine has stopped, because its
@@ -1408,6 +1415,12 @@ def main():
         if args.chat_template_file is not None:
             custom = read_template_file(args.chat_template_file)
             print_status(f"Chat template file · {args.chat_template_file}")
+        if args.opencc is not None:
+            try:
+                opencc = open_converter(args.opencc)
+            except OpenCCError as error:
+                raise OptionError(str(error)) from None
+            print_status(f"OpenCC · {args.opencc}")
 
         def warming(event):
             # Runs on the reader thread, which must not block; print_status only queues.
@@ -1507,6 +1520,8 @@ def main():
             default_reasoning_effort=args.default_reasoning_effort,
             default_thinking_token_budget=args.thinking_token_budget,
             strict_thinking=args.strict_thinking,
+            default_seed=args.default_seed,
+            opencc=opencc,
         )
         # Asked anew each time: a relaunched engine may find the cache in another
         # server's hands, and then has no replies file.
@@ -1588,6 +1603,8 @@ def main():
             signal.signal(signal.SIGINT, signal.SIG_IGN)
             if server is not None:
                 server.server_close()
+            if opencc is not None:
+                opencc.close()
             if failure is not None:
                 serve_record.failed(args.serve_record, failure)
     if stopped is not None:

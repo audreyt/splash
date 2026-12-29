@@ -1,3 +1,4 @@
+# not Bend: upstream sampling tests check the prepared job, not just argparse.
 import unittest
 from unittest import mock
 
@@ -257,6 +258,14 @@ class SamplingTests(HarnessTestCase):
             ):
                 with self.subTest(seed=seed):
                     job = app.prepare(chat_body(seed=seed), deadline=FOREVER)
+                    self.assertEqual(job.seed, expected)
+
+    def test_seed_default_yields_to_explicit_zero_and_random(self):
+        app = make_frontend(FakeTokenizer(), default_seed=42)
+        with mock.patch("server.frontend.secrets.randbits", return_value=123):
+            for fields, expected in (({}, 42), ({"seed": 0}, 0), ({"seed": -1}, 123)):
+                with self.subTest(fields=fields):
+                    job = app.prepare(chat_body(**fields), deadline=FOREVER)
                     self.assertEqual(job.seed, expected)
 
     def test_sampling_defaults_layer_over_the_familys_published_sampling(self):

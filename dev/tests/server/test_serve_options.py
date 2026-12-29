@@ -1,9 +1,11 @@
+# not Bend: upstream Python tests exercise both CLI parsers and the native handoff.
 import io
 import math
 import os
 import re
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -24,6 +26,7 @@ PARSERS = ((api.parse_args, SERVER_ARGS), (launcher.parse_args, LAUNCHER_ARGS))
 
 # Looped-Qwen4-35B-A3B's adapter manifest (mlx/default_t3), as released.
 LOOP_ADAPTER = Path(__file__).resolve().parents[1] / "fixtures" / "loop-adapter"
+STEER_SAMPLE = Path(__file__).resolve().parents[1] / "fixtures" / "steer" / "sample.f32"
 
 
 def values(flag, accepted, refused, repeatable=False):
@@ -80,6 +83,16 @@ OPTIONS = {
         ("temperature", "nope=1", "top_k=1.5", "top_p=x"),
         repeatable=True,
     ),
+    "--default-seed": values(
+        "--default-seed",
+        {
+            "0": 0,
+            "42": 42,
+            "-2": 2**64 - 2,
+            str(2**64 - 1): 2**64 - 1,
+        },
+        ("-1", str(2**64), str(-(2**63) - 1), "1.5", "bad", ""),
+    ),
     "--announce-served-name": (
         [(["--announce-served-name", "--served-model-name=local"], True)],
         [["--announce-served-name"]],
@@ -119,6 +132,27 @@ OPTIONS = {
         },
         ("", " "),
     ),
+    "--opencc": values(
+        "--opencc",
+        {
+            "none": None,
+            "off": None,
+            "/srv/opencc/custom.json": "/srv/opencc/custom.json",
+            "/Users/Alice/My Configs/s2tw.json": "/Users/Alice/My Configs/s2tw.json",
+            "~/custom.json": str(Path.home() / "custom.json"),
+            "s2tw": "s2tw",
+            "s2twp": "s2twp",
+        },
+        (
+            "",
+            " ",
+            "two words",
+            " /srv/opencc/custom.json",
+            "/srv/opencc/custom.json ",
+            "/srv/opencc\tcustom.json",
+            "bogus",
+        ),
+    ),
     "--loop-adapter": values(
         "--loop-adapter",
         {
@@ -139,6 +173,27 @@ OPTIONS = {
             "looped:mlx/default_t2",
             "owner/looped-:mlx/default_t2",
         ),
+    ),
+    "--steer": values(
+        "--steer",
+        {
+            str(STEER_SAMPLE): str(STEER_SAMPLE),
+            f"{STEER_SAMPLE}:scale=0.5,attn=0.2,ffn=1.0,norm=1": f"{STEER_SAMPLE}:scale=0.5,attn=0.2,ffn=1.0,norm=1",
+            f"{STEER_SAMPLE}:alpha=0.50,tau_shift=-0.05,norm=0": f"{STEER_SAMPLE}:alpha=0.50,tau_shift=-0.05,norm=0",
+        },
+        (
+            "",
+            str(STEER_SAMPLE.with_suffix(".txt")),
+            f"{STEER_SAMPLE}:",
+            f"{STEER_SAMPLE}:bogus=1",
+            f"{STEER_SAMPLE}:norm=2",
+            f"{STEER_SAMPLE}:scale=nan",
+            f"{STEER_SAMPLE}:alpha=nan",
+            f"{STEER_SAMPLE}:tau_shift=inf",
+            f"{STEER_SAMPLE}:scale=1,scale=2",
+            f"{STEER_SAMPLE}:alpha=1,alpha=2",
+        ),
+        repeatable=True,
     ),
     "--weights": values(
         "--weights",
@@ -384,11 +439,13 @@ class ServeOptionsTests(unittest.TestCase):
         self.enterContext(mock.patch.dict(os.environ))
         for name in (
             "SPLASH_API_KEY",
+            "SPLASH_DEFAULT_SEED",
             "SPLASH_REASONING_EFFORT",
             "SPLASH_DEFAULT_REASONING_EFFORT",
             "SPLASH_THINKING_TOKEN_BUDGET",
             "SPLASH_THINKING_END_TEXT",
             "SPLASH_STRICT_THINKING",
+            "SPLASH_OPENCC",
         ):
             os.environ.pop(name, None)
 
@@ -517,6 +574,15 @@ class ServeOptionsTests(unittest.TestCase):
                 with self.subTest(parser=parse.__module__, flag=flag):
                     refusal = self.refuse(parse, [*required, flag, value])
                     self.assertIn(reason, refusal)
+
+    def test_launcher_can_turn_off_opencc_from_the_environment(self):
+        with mock.patch.dict(
+            os.environ, SPLASH_OPENCC="s2tw", SPLASH_DEFAULT_SEED="42"
+        ):
+            args = launcher.parse_args([*LAUNCHER_ARGS, "--opencc=off"])
+            served = api.parse_args([*SERVER_ARGS, *serve_options.serve_argv(args)])
+            self.assertIsNone(served.opencc)
+            self.assertEqual(served.default_seed, 42)
 
     def test_shutdown_timeout_survives_launcher_forwarding(self):
         for value in ("0", "off", "0.25", "1.2345678", "5", "15s"):
@@ -688,6 +754,27 @@ class ServeOptionsTests(unittest.TestCase):
                 "1000000",
             ],
         )
+
+    def test_steer_repeatable_engine_and_serve_argv(self):
+        model = "community/custom-splash"
+        package = api.ROOT / "install/models" / model
+        with tempfile.TemporaryDirectory() as tmp:
+            second = Path(tmp) / "second.steer.safetensors"
+            second.write_bytes(b"\x08\x00\x00\x00\x00\x00\x00\x00{}")
+            spec1 = f"{STEER_SAMPLE}:scale=0.5"
+            spec2 = f"{second}:attn=0.8,alpha=0.50,tau_shift=-0.05,norm=0"
+            args = api.parse_args(
+                [str(package), "--model", model, "--steer", spec1, "--steer", spec2]
+            )
+            self.assertEqual(args.steer, [spec1, spec2])
+            self.assertEqual(
+                serve_options.engine_argv(args),
+                ["auto", "auto", "--steer", spec1, "--steer", spec2],
+            )
+            self.assertEqual(
+                serve_options.serve_argv(args),
+                [f"--steer={spec1}", f"--steer={spec2}"],
+            )
 
 
 if __name__ == "__main__":

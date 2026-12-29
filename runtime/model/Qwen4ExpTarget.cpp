@@ -1,3 +1,4 @@
+// not Bend: both projections run in Splash's per-layer Metal command graph.
 #include "model/Qwen4ExpTarget.hpp"
 
 #include "metal/abi/BlockIndexer.h"
@@ -394,6 +395,8 @@ void Qwen4ExpTarget::addPrefillLayer(PrefillStep &step, uint32_t index) const {
       },
       layer.mixer);
   // The mixer wrote its read rows alone, from row 0 on.
+  if (weights_.steer)
+    weights_.steer->addProject(step.graph, h.branch, step.outputRows(), weights_.layout.loop().weightLayer(index), true);
   addReadGather(step, h.streams, h.streams, geometry_.streamWidth(), geometry_.hyperStreamElement);
   addReadGather(step, h.weights, h.weights, geometry_.hyperConnections, ops::FloatOutput::Float32);
   addMix(step, layer.ffnHyper, b.normalized, {{{h.branch, h.weights}}, !defersMixer(step, index)}, h.ffnWeights);
@@ -475,6 +478,9 @@ void Qwen4ExpTarget::addPrefillExperts(PrefillStep &step, uint32_t index) const 
 
 void Qwen4ExpTarget::addPrefillLayerEnd(PrefillStep &step, uint32_t index) const {
   const Qwen4Scratch &h = step.scratch;
+  // Expert passes may join two chunks; each chunk now has its own complete FFN output.
+  if (weights_.steer)
+    weights_.steer->addProject(step.graph, h.ffnBranch, step.outputRows(), weights_.layout.loop().weightLayer(index), false);
   if (!defersCombine(step, index))
     ops::HyperConnection::addCombine(step.graph, h.streams, h.ffnBranch, h.ffnWeights, hyperShape(geometry_),
                                      step.outputRows());

@@ -1,3 +1,4 @@
+# not Bend: Splash's launcher checks CLI-only flags against the Swift option table.
 import contextlib
 import errno
 import fcntl
@@ -470,6 +471,9 @@ class LauncherTests(unittest.TestCase):
             "--mmproj",
             "--lora",
             "--chat-template-file",
+            "--steer",
+            "--default-seed",
+            "--opencc",
             "--reasoning-effort",
         }
         self.assertIn("--max-memory", flags)
@@ -1229,10 +1233,16 @@ class LauncherTests(unittest.TestCase):
             repository = "incoai/Qwen3.8-27B-DFlash2"
             args = launcher.parse_args([*SERVE, "--draft-model", repository])
             self.assertEqual(args.draft_model, repository)
+            self.assertEqual(
+                launcher.parse_args(
+                    [*SERVE, "--dflash2", "./drafts/local"]
+                ).draft_model,
+                str(base / "drafts/local"),
+            )
             for value in ("./missing", "missing", "", "drafts/local/../../missing/"):
                 with self.subTest(value=value):
                     self.assertIn(
-                        "argument --draft-model: must be a local DFlash2 draft "
+                        "argument --draft-model/--dflash2: must be a local DFlash2 draft "
                         "directory or a Hugging Face repository ID",
                         self.misused(*SERVE, "--draft-model", value),
                     )

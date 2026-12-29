@@ -1,3 +1,4 @@
+// not Bend: Splash's C++ factory allocates and fingerprints Metal model weights.
 #include "ModelFactory.hpp"
 #include "model/DraftCheckpoint.hpp"
 #include "model/ExpertStore.hpp"
@@ -139,6 +140,14 @@ static LoadedModel loadPlannedModel(metal::MetalBackend &backend,
     std::visit([&](auto &weights) { weights.actualAllocatedBytes -= experts->stats().loanBytes; }, result.target);
   result.draft = loadDFlashDraftWeights(backend, draft, result.descriptor.draft);
   result.vision = loadVisionWeights(backend, images, vision.get(), experts != nullptr);
+  if (!descriptor.steer.empty()) {
+    auto &weights = std::get<Qwen4ExpWeights>(result.target);
+    const auto baseline = backend.memoryStats().allocatedBytes;
+    weights.steer = loadSteerBank(backend, descriptor.steer, weights.layout.weightLayers(), weights.layout.hiddenSize);
+    weights.actualAllocatedBytes += metal::allocationDelta(baseline, backend.memoryStats().allocatedBytes);
+    weights.manifestFingerprintSha256 =
+        weightDigest(weights.manifestFingerprintSha256 + " steer " + descriptor.sourceIdentity);
+  }
 
   std::vector<WeightFileRecord> records(result.targetFiles().begin(),
                                         result.targetFiles().end());
@@ -147,7 +156,7 @@ static LoadedModel loadPlannedModel(metal::MetalBackend &backend,
   records.insert(records.end(), result.vision.files.begin(),
                  result.vision.files.end());
   result.manifestFingerprintSha256 = weightManifestFingerprint(records);
-  if (result.descriptor.lora)
+  if (result.descriptor.lora || !descriptor.steer.empty())
     result.manifestFingerprintSha256 =
         weightDigest(result.manifestFingerprintSha256 + " target " + result.targetManifestFingerprint());
   return result;

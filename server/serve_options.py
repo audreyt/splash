@@ -1,3 +1,4 @@
+# not Bend: Splash's launcher and server share this argparse table before Python setup.
 """Options that `splash serve` and the server share. Standard library only: the launcher
 parses them before .venv exists."""
 
@@ -15,6 +16,7 @@ from install import paths
 from . import images, origins, request_fields, unix_socket
 from .chat_format import REASONING_EFFORTS, named_effort
 from .http_security import validate_api_key
+from .opencc_filter import OPENCC_PRESETS
 from .protocol import (
     LEAST_GPU_SHARE_PERCENT,
     MAX_THINKING_END_TOKENS,
@@ -192,6 +194,54 @@ def parse_loop_adapter(value):
         "must name a folder holding loop_adapter_mlx.json, or one of a Hub "
         "repository as OWNER/REPO:FOLDER"
     )
+
+
+def parse_steer(value):
+    spec_help = "must be FILE[:scale=S,attn=A,ffn=F,norm=0|1,alpha=A,tau_shift=T]"
+    if not value or not value.strip():
+        raise argparse.ArgumentTypeError(spec_help)
+    slash = value.rfind("/")
+    colon = value.find(":", 0 if slash == -1 else slash + 1)
+    if colon == -1:
+        file_part, mods_part = value, ""
+    else:
+        file_part, mods_part = value[:colon], value[colon + 1 :]
+        if not file_part or not mods_part:
+            raise argparse.ArgumentTypeError(spec_help)
+    path = Path(file_part).expanduser().absolute()
+    if not path.is_file():
+        raise argparse.ArgumentTypeError(f"steering file not found: {path}")
+    if path.suffix not in (".safetensors", ".f32"):
+        raise argparse.ArgumentTypeError(
+            f"steering file must be .safetensors or .f32: {path}"
+        )
+    if not mods_part:
+        return str(path)
+    seen = set()
+    for token in mods_part.split(","):
+        if "=" not in token:
+            raise argparse.ArgumentTypeError(f"invalid steer modifier: {token}")
+        key, raw = token.split("=", 1)
+        if not key or not raw or key in seen:
+            raise argparse.ArgumentTypeError(f"invalid steer modifier: {token}")
+        seen.add(key)
+        if key in ("scale", "attn", "ffn", "alpha", "tau_shift"):
+            if raw.strip() != raw or "_" in raw:
+                raise argparse.ArgumentTypeError(f"steer {key} must be a finite number")
+            try:
+                num = float(raw)
+            except ValueError as exc:
+                raise argparse.ArgumentTypeError(
+                    f"steer {key} must be a finite number"
+                ) from exc
+            if not math.isfinite(num):
+                raise argparse.ArgumentTypeError(f"steer {key} must be a finite number")
+        elif key == "norm":
+            if raw not in ("0", "1"):
+                raise argparse.ArgumentTypeError("steer norm must be 0 or 1")
+        else:
+            raise argparse.ArgumentTypeError(f"unknown steer modifier: {key}")
+    return f"{path}:{mods_part}"
 
 
 def parse_chat_template_file(value):
@@ -412,6 +462,48 @@ def parse_thinking_token_budget(value):
     return _whole(value, 0, math.inf, "must be a nonnegative integer")
 
 
+def parse_default_seed(value):
+    """A 64-bit integer default seed, other than -1 (omitted = random)."""
+    try:
+        seed = int(value)
+    except ValueError:
+        seed = None
+    if seed is None or not -(2**63) <= seed < 2**64 or seed == -1:
+        raise argparse.ArgumentTypeError(
+            "must be a 64-bit integer other than -1 (omit for random)"
+        )
+    return seed % 2**64
+
+
+def parse_opencc_config(value):
+    """Parse an OpenCC preset name, a .json config path, or 'none'/'off'."""
+    if (
+        not isinstance(value, str)
+        or not value
+        or value != value.strip()
+        or any(not c.isprintable() or c in "\r\n\t\v\f" for c in value)
+    ):
+        raise argparse.ArgumentTypeError(
+            "must be 'none', an OpenCC config name (such as s2tw), or a .json path"
+        )
+    lower = value.lower()
+    if lower in ("none", "off", "0", "false"):
+        return None
+    if (
+        "/" in value
+        or "\\" in value
+        or value.startswith("~")
+        or lower.endswith(".json")
+    ):
+        return str(Path(value).expanduser()) if value.startswith("~") else value
+    if value in OPENCC_PRESETS:
+        return value
+    raise argparse.ArgumentTypeError(
+        f"unknown OpenCC config {value!r}; expected one of "
+        f"{', '.join(sorted(OPENCC_PRESETS))}, none, or a .json path"
+    )
+
+
 # Key and title of each help group, in the order the help lists them.
 GROUPS = (
     ("model", "model"),
@@ -439,6 +531,11 @@ class EngineArgument:
 def _auto_text(value):
     """A value whose default None the engine spells auto."""
     return "auto" if value is None else str(value)
+
+
+def _opencc_text(value):
+    """Format an --opencc value, preserving explicit 'none' overrides."""
+    return "none" if value is None else str(value)
 
 
 def _spelled(text):
@@ -830,6 +927,17 @@ SERVE_OPTIONS = (
         text=lambda item: f"{item[0]}={item[1]}",
     ),
     ServeOption(
+        "--default-seed",
+        "api",
+        dict(
+            type=parse_default_seed,
+            metavar="SEED",
+            help="64-bit integer seed for requests that set none (default: "
+            "SPLASH_DEFAULT_SEED, else random per request)",
+        ),
+        environment="SPLASH_DEFAULT_SEED",
+    ),
+    ServeOption(
         "--reasoning-effort",
         "api",
         dict(
@@ -914,6 +1022,19 @@ SERVE_OPTIONS = (
             help="a Jinja chat template to render every request with, in place "
             "of the model's own; read once at startup (default: the model's)",
         ),
+    ),
+    ServeOption(
+        "--opencc",
+        "api",
+        dict(
+            type=parse_opencc_config,
+            metavar="CONFIG",
+            help="OpenCC output filter for streamed prose and reasoning (for "
+            "example s2tw or s2twp, or a .json path), leaving tool-call "
+            "payloads verbatim (default: SPLASH_OPENCC, else none)",
+        ),
+        environment="SPLASH_OPENCC",
+        text=_opencc_text,
     ),
     ServeOption(
         "--max-request-size",
@@ -1113,6 +1234,22 @@ SERVE_OPTIONS = (
         needs="loops",
     ),
     ServeOption(
+        "--steer",
+        "requests",
+        dict(
+            action="append",
+            default=[],
+            type=parse_steer,
+            metavar="SPEC",
+            help="directional activation steering applied sequentially per "
+            "layer before branch scatter: "
+            "FILE[:scale=S,attn=A,ffn=F,norm=0|1,alpha=A,tau_shift=T] "
+            "for a steer_v1 or steer_v2 .safetensors file or legacy flat .f32 "
+            "file; repeatable (default: none)",
+        ),
+        engine=EngineArgument("--steer"),
+    ),
+    ServeOption(
         "--verify-rows",
         "requests",
         dict(
@@ -1211,6 +1348,9 @@ def engine_argv(args):
             continue
         if isinstance(engine.at, int):
             positional[engine.at] = engine.text(value)
+        elif option.options.get("action") == "append":
+            for item in value:
+                flags.extend((engine.at, engine.text(item)))
         else:
             flags.extend((engine.at, engine.text(value)))
     return [positional[position] for position in sorted(positional)] + flags

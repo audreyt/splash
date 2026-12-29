@@ -1,3 +1,4 @@
+// not Bend: Splash's C++ model descriptor owns the resolved steering inputs.
 #pragma once
 
 #include "DFlashDraft.hpp"
@@ -12,6 +13,7 @@
 #include "Qwen4Exp.hpp"
 #include "RopeScaling.hpp"
 #include "SafetensorsCheckpoint.hpp"
+#include "Steer.hpp"
 #include "ops/Vision.hpp"
 
 #include <cstdint>
@@ -80,6 +82,7 @@ struct ModelDescriptor final {
   RopeScaling ropeScaling;
   std::optional<std::filesystem::path> loopAdapter;
   std::optional<LoraAdapterLayout> lora;
+  std::vector<SteerSpec> steer;
 
   [[nodiscard]] bool hasVision() const noexcept {
     return visionSource != VisionSource::None;
@@ -118,6 +121,7 @@ inspectModelRoot(const std::filesystem::path &root);
 [[nodiscard]] ModelDescriptor servedFor(ModelDescriptor model, uint32_t contextTokens);
 // `model` with the loop in `adapter`. Throws for a target other than a Qwen4 or a loop Splash does not run.
 [[nodiscard]] ModelDescriptor withLoopAdapter(ModelDescriptor model, const std::filesystem::path &adapter);
+[[nodiscard]] ModelDescriptor withSteer(ModelDescriptor model, std::vector<SteerSpec> specs);
 
 // What the installer reports of a family to the app (the engine's families command).
 struct FamilyFacts final {

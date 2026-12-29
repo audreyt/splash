@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# not Bend: the upstream Python launcher owns DFlash2 argument parsing.
 """Serve in the foreground, list or remove installed models, or connect an installed
 agent to the local server."""
 
@@ -791,6 +792,7 @@ def parse_args(argv=None):
     )
     model.add_argument(
         "--draft-model",
+        "--dflash2",
         type=model_artifacts.parse_draft_model,
         metavar="DRAFT",
         help="override the family's default DFlash2 draft with a repository or local "

@@ -152,7 +152,7 @@ Completion suggests commands, installed and suggested models
 | `--mmproj` | None | A local GGUF's vision projector; needs `--model-dir`. |
 | `--lora` | None | A folder with a PEFT LoRA adapter to apply to the model. See [LoRA adapters](models.md#lora-adapters). |
 | `--revision` | Default branch | The model's branch, tag or commit; a full commit stays fixed. See [revisions](#revisions). |
-| `--draft-model` | The family's own DFlash2 draft | Another draft, a repository or a local folder. See [drafts](models.md#drafts). |
+| `--draft-model`, `--dflash2` | The family's own DFlash2 draft | Another draft, a repository or a local folder. See [drafts](models.md#drafts). |
 | `--draft-revision` | The draft's default branch | The draft's branch, tag or commit; a full commit stays fixed. |
 | `--language-only` | Off | Serve text only, without loading the vision tower; images and PDFs are refused. Leaves more memory for context. |
 | `--offline` | Off | Start the installed model without asking the Hub, as `HF_HUB_OFFLINE=1` does. In a source checkout the build then uses only installed packages and the wheel folders in `PIP_FIND_LINKS`, and ignores other pip settings. |
@@ -201,6 +201,9 @@ Completion suggests commands, installed and suggested models
 | `--recalibrate-ane` | Off | Measure the Neural Engine's share again at this start, as when another program used it during the last measurement. |
 | `--activations` | `auto`; Inkling-2: `bf16` | On M5 and later Macs `auto` reads prompts faster by rounding activations to int8; `bf16` is more exact, for evaluations, or beside a LoRA adapter on Muse Glimmer's attention. See [activation precision](#activation-precision). |
 | `--loop-adapter` | None | Qwen4-35B-A3B: a looped adapter's folder, local or `OWNER/REPO:FOLDER`. See [loop adapters](models.md#loop-adapters). |
+| `--steer FILE[:modifiers]` | None | Qwen4-35B-A3B and Qwen3.8-Flash-Next: apply `steer_v1` projections or `steer_v2` conditional activation steering (CAST) in argument order. Repeat for multiple files. Use `.safetensors` or a flat `.f32` vector per weight layer. Modifiers: `scale`, `attn`, `ffn`, `norm=0\|1`, `alpha` and `tau_shift`, separated by commas, e.g. `--steer base.safetensors --steer cast.safetensors:alpha=0.5,norm=0`. |
+| `--default-seed` | `SPLASH_DEFAULT_SEED` or random | Use this seed for requests that omit it. An explicit `-1` still requests a random seed. |
+| `--opencc` | `SPLASH_OPENCC` or `off` | Convert prose and reasoning with a local OpenCC preset (e.g. `s2tw`) or JSON config. Tool deltas and structured JSON stay unchanged. Requires libopencc or the Python `opencc` module only when enabled. |
 | `--verify-rows` | `auto` | How many proposed tokens each step checks: `auto` the number that pays off, which is fastest; `all` up to eight a request every time, so that greedy and seeded outputs [can be repeated](api.md#repeating-an-output). |
 | `--allow-idle-sleep` | Off | Let the Mac sleep by itself while requests run. |
 

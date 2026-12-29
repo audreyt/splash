@@ -1,3 +1,4 @@
+# not Bend: Splash's Python job carries the optional converter to the HTTP output reader.
 """Native request submission, cancellation, recovery and completion ownership."""
 
 import collections
@@ -22,6 +23,7 @@ from .diagnostics import log_unexpected, print_status
 from .errors import APIError, CapacityError, ConstraintError, ContextLengthError
 from .latency import RequestLatency
 from .metrics import metrics_dict
+from .opencc_filter import Converter
 from .output import Counts, StopSearch, TagMarker
 from .tool_schema import ToolPolicy, offers_calls
 
@@ -207,6 +209,7 @@ class Job:
     requested_max_new_tokens: int | None = None
     # A 128-bit hash of the request's cache_salt; zero without one.
     cache_salt: int = 0
+    opencc: Converter | None = None
     latency: RequestLatency | None = None
 
     @property

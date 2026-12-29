@@ -1,3 +1,4 @@
+// not Bend: Splash's native argument parser builds the C++ model descriptor.
 #include "engine/NativeArguments.hpp"
 #include "Supervision.hpp"
 
@@ -9,6 +10,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <vector>
 
 namespace splash::engine {
 namespace {
@@ -96,10 +98,12 @@ std::filesystem::path requireModelRoot(std::string_view argument) {
 }
 
 model::ModelDescriptor inspectModel(const std::filesystem::path &root,
-                                    const std::optional<std::filesystem::path> &loopAdapter) {
+                                    const std::optional<std::filesystem::path> &loopAdapter,
+                                    std::vector<model::SteerSpec> steer) {
   try {
     model::ModelDescriptor model = model::inspectModelRoot(root);
-    return loopAdapter ? model::withLoopAdapter(std::move(model), *loopAdapter) : model;
+    if (loopAdapter) model = model::withLoopAdapter(std::move(model), *loopAdapter);
+    return model::withSteer(std::move(model), std::move(steer));
   } catch (const std::exception &error) {
     throw ModelRootError(error.what());
   }
@@ -115,6 +119,7 @@ NativeArguments parseNativeArguments(int argc, const char *const *argv) {
   // Read once the model's own context is known.
   std::optional<std::string_view> relaunchContext;
   std::optional<std::filesystem::path> loopAdapter;
+  std::vector<model::SteerSpec> steer;
   int next = 5;
   if (next < argc && !std::string_view(argv[next]).starts_with("--")) {
     const std::string_view quota(argv[next++]);
@@ -215,6 +220,12 @@ NativeArguments parseNativeArguments(int argc, const char *const *argv) {
       relaunchContext = value;
     } else if (option == "--loop-adapter") {
       loopAdapter = std::filesystem::absolute(std::filesystem::path(value));
+    } else if (option == "--steer") {
+      try {
+        steer.push_back(model::parseSteerSpec(value));
+      } catch (const std::invalid_argument &error) {
+        throw UsageError(error.what());
+      }
     } else {
       throw UsageError("unexpected argument " + std::string(option));
     }
@@ -229,7 +240,7 @@ NativeArguments parseNativeArguments(int argc, const char *const *argv) {
   if (!resources.cacheRoot.empty() && resources.persistentCacheKey.empty())
     throw UsageError("--cache-dir requires --persistent-cache");
   resources.modelRoot = requireModelRoot(argv[2]);
-  model::ModelDescriptor inspected = inspectModel(resources.modelRoot, loopAdapter);
+  model::ModelDescriptor inspected = inspectModel(resources.modelRoot, loopAdapter, std::move(steer));
   result.maxContext = parseLimit<uint32_t>("MAX_CONTEXT", argv[3]);
   try {
     resources.model = model::servedFor(std::move(inspected), result.maxContext);

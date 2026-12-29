@@ -1,3 +1,4 @@
+// not Bend: Splash's C++ planner budgets the Metal weight buffers.
 #include "model/ModelSizing.hpp"
 
 #include "model/DraftCheckpoint.hpp"
@@ -101,6 +102,10 @@ StreamableWeights streamableWeights(const std::filesystem::path &root, const Mod
   result.loadedBytes += result.draftBytes;
   if (descriptor.loopAdapter)
     result.loadedBytes += qwen4LoopImageBytes(*descriptor.loopAdapter, std::get<Qwen4ExpLayout>(descriptor.target));
+  if (!descriptor.steer.empty()) {
+    const auto &layout = std::get<Qwen4ExpLayout>(descriptor.target);
+    result.loadedBytes += steerImageBytes(descriptor.steer, layout.weightLayers(), layout.hiddenSize);
+  }
   if (descriptor.lora)
     result.loadedBytes += loraAdapterBytes(
         root / "lora", *descriptor.lora,

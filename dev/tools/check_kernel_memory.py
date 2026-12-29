@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# not Bend: Splash's AIR checker records the ownership of in-place Metal buffers.
 """Check that no kernel reads, without device coherence, memory that another
 threadgroup of its dispatch writes.
 
@@ -106,6 +107,12 @@ OWN: tuple[tuple[str, str, str], ...] = (
         "block_residual_mix_convolved block_residual_mix_norm_convolved",
         "current",
         "a threadgroup reads back the row it wrote",
+    ),
+    (
+        "steer_project steer_cast",
+        "branch",
+        "ops::Steer dispatches (rows, 1, 1); group x reads and updates only"
+        " [x * hiddenSize, (x + 1) * hiddenSize), each thread its own columns",
     ),
     (
         "block_indexer_select block_indexer_select_codes block_indexer_select_tree",

@@ -1,3 +1,4 @@
+// not Bend: Splash resolves model files and cache identities in Objective-C++.
 #include "ModelDescriptor.hpp"
 #include "GgufImage.hpp"
 #include "GgufTarget.hpp"
@@ -18,6 +19,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdint>
+#include <format>
 #include <initializer_list>
 #include <numeric>
 #include <optional>
@@ -1361,6 +1363,10 @@ ModelDescriptor makeModelDescriptor(std::string name, TargetLayout target,
 bool ModelDescriptor::valid() const noexcept {
   const auto *qwen4 = std::get_if<Qwen4ExpLayout>(&target);
   if (loopAdapter.has_value() != (qwen4 && qwen4->looped())) return false;
+  if (!steer.empty() && !qwen4) return false;
+  for (const SteerSpec &spec : steer) {
+    if (spec.path.empty() || spec.digest.empty()) return false;
+  }
   if (name.empty() || targetSource == TargetSource{} || visionSource == VisionSource{} ||
       !capabilities.vocabularySize ||
       !capabilities.maximumContextTokens ||
@@ -1458,6 +1464,29 @@ ModelDescriptor withLoopAdapter(ModelDescriptor model, const std::filesystem::pa
     if (!model.valid()) throw std::invalid_argument("the looped model is invalid");
     return model;
   }
+}
+
+ModelDescriptor withSteer(ModelDescriptor model, std::vector<SteerSpec> specs) {
+  if (specs.empty()) return model;
+  const auto *qwen4 = std::get_if<Qwen4ExpLayout>(&model.target);
+  if (!qwen4)
+    throw std::invalid_argument("--steer requires a Qwen4-35B-A3B or Qwen3.8-Flash-Next model");
+  std::vector<SteerSpec> resolved = resolveSteerSpecs(specs, qwen4->weightLayers(), qwen4->hiddenSize);
+  std::string identity = model.sourceIdentity;
+  for (const SteerSpec &spec : resolved) {
+    identity += "\nsteer:" + spec.digest;
+    // Preserve even modifiers that differ beyond six decimal places in the cache key.
+    auto optFloat = [](std::optional<float> v) -> std::string {
+      return v ? std::format("{}", *v) : "-";
+    };
+    identity += ":" + optFloat(spec.scale) + ":" + optFloat(spec.attn) + ":" + optFloat(spec.ffn) + ":" +
+                (spec.preserveNorm ? (*spec.preserveNorm ? "1" : "0") : "-") + ":" +
+                optFloat(spec.alpha) + ":" + optFloat(spec.tauShift);
+  }
+  model.sourceIdentity = weightDigest(identity);
+  model.steer = std::move(resolved);
+  if (!model.valid()) throw std::invalid_argument("the steered model is invalid");
+  return model;
 }
 
 std::vector<FamilyFacts> familyFacts() {

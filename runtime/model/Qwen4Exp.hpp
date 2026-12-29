@@ -1,3 +1,4 @@
+// not Bend: the steering buffers live as long as Splash's Qwen4 weights.
 #pragma once
 
 // The Qwen4 architecture (Qwen3.8-Flash-Next, Qwen4-35B-A3B): the Qwen3.5 MoE hybrid with hyper-connections for norms,
@@ -8,6 +9,7 @@
 #include "QwenHybridLayout.hpp"
 #include "QwenTarget.hpp"
 #include "QwenTargetFiles.hpp"
+#include "Steer.hpp"
 #include "metal/abi/BlockIndexer.h"
 #include "metal/abi/HyperConnection.h"
 #include "metal/abi/NgramEmbedding.h"
@@ -250,6 +252,7 @@ struct Qwen4ExpLayerWeights final {
 
 struct Qwen4ExpWeights final : QwenTargetWeightsBase {
   Qwen4ExpLayout layout;
+  std::shared_ptr<const SteerBank> steer;
   std::vector<Qwen4ExpLayerWeights> layers;
   // The last mix, which feeds the head in place of a final norm.
   Qwen4HyperWeights finalHyper;

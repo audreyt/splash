@@ -1,3 +1,4 @@
+# not Bend: the upstream Python frontend resolves defaults before serializing requests.
 """Prepare API requests for generation."""
 
 import hashlib
@@ -212,6 +213,8 @@ class Frontend:
         default_thinking_token_budget=None,
         sampling_defaults=None,
         strict_thinking="off",
+        default_seed=None,
+        opencc=None,
     ):
         # What the engine reported when it became ready. A relaunch may lower the context: read max_context for that.
         served = backend.runtime.capabilities
@@ -268,6 +271,8 @@ class Frontend:
         if strict_thinking not in STRICT_THINKING_MODES:
             raise ValueError("invalid strict_thinking")
         self.strict_thinking = strict_thinking
+        self.default_seed = -1 if default_seed is None else default_seed
+        self.opencc = opencc
         self.sampling_defaults = dict(sampling_defaults or {})
         for name, value in self.sampling_defaults.items():
             if request_fields.sampling_refusal(name, value) is not None:
@@ -1266,7 +1271,7 @@ class Frontend:
         ignore_eos = body.get("ignore_eos", False)
         if not isinstance(ignore_eos, bool):
             raise APIError(400, "ignore_eos must be a boolean")
-        seed = body.get("seed", -1)
+        seed = body.get("seed", self.default_seed)
         if (
             not isinstance(seed, int)
             or isinstance(seed, bool)
@@ -1317,6 +1322,7 @@ class Frontend:
             prompt_tokens=prompt_tokens,
             max_new_tokens=max_new,
             seed=options.seed,
+            opencc=self.opencc,
             sampling=options.sampling,
             deadline=deadline,
             priority=options.priority,
